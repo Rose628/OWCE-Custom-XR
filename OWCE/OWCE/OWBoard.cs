@@ -854,7 +854,7 @@ namespace OWCE
                 LightModeUUID,
                 LightsFrontUUID,
                 LightsBackUUID,
-                //StatusErrorUUID,
+                StatusErrorUUID,
                 TemperatureUUID,
                 //FirmwareRevisionUUID,
                 CurrentAmpsUUID,
@@ -1231,6 +1231,50 @@ namespace OWCE
             return bytes;
         }
 
+        // AI-assisted Beta 5: read-only, session-scoped diagnostic telemetry.
+        internal sealed record DiagnosticSample(ushort Raw, DateTimeOffset At, long Tick);
+        private readonly object _diagnosticGate = new object();
+        private readonly Dictionary<string, DiagnosticSample> _diagnostics = new();
+        private readonly Dictionary<int, DiagnosticSample> _diagnosticCells = new();
+        private readonly List<DiagnosticSample> _diagnosticFaults = new();
+        private int _previousDiagnosticCode;
+        internal (Dictionary<string, DiagnosticSample> Samples, Dictionary<int, DiagnosticSample> Cells, DiagnosticSample[] Faults) GetDiagnostics()
+        {
+            lock (_diagnosticGate)
+                return (new(_diagnostics), new(_diagnosticCells), _diagnosticFaults.ToArray());
+        }
+
+        internal void ResetDiagnostics()
+        {
+            lock (_diagnosticGate)
+            {
+                _diagnostics.Clear();
+                _diagnosticCells.Clear();
+                _previousDiagnosticCode = 0;
+            }
+        }
+
+        private void CaptureDiagnostics(string uuid, byte[] data)
+        {
+            var sample = new DiagnosticSample(BitConverter.ToUInt16(data, 0), DateTimeOffset.UtcNow, Environment.TickCount64);
+            lock (_diagnosticGate)
+            {
+                _diagnostics[uuid] = sample;
+                if (uuid == BatteryCellsUUID && FirmwareRevision < 4141 && data[1] < 15)
+                    _diagnosticCells[data[1]] = sample;
+                if (uuid == StatusErrorUUID)
+                {
+                    int code = sample.Raw & 255;
+                    if (code != 0 && code != 21 && code != _previousDiagnosticCode)
+                    {
+                        _diagnosticFaults.Add(sample);
+                        if (_diagnosticFaults.Count > 50) _diagnosticFaults.RemoveAt(0);
+                    }
+                    _previousDiagnosticCode = code;
+                }
+            }
+        }
+
         private void SetValue(string uuid, byte[] data, bool initialData = false)
         {
             if (data == null)
@@ -1247,6 +1291,8 @@ namespace OWCE
 
             if (data.Length != 2)
                 return;
+
+            CaptureDiagnostics(uuid, data);
 
             if (uuid == TemperatureUUID)
             {
