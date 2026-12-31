@@ -49,6 +49,11 @@ namespace OWCE.Pages
 
             InitializeComponent();
             BindingContext = board;
+            RemoveBinding(TitleProperty);
+            Title = BoardNicknames.DisplayName(Board);
+            var nicknameButton = new Button { Text = "Board nickname" };
+            nicknameButton.Clicked += async (_, _) => await RenameBoardAsync();
+            ActionsStack.Children.Insert(0, nicknameButton);
 
             SetupPanels();
 
@@ -106,6 +111,15 @@ namespace OWCE.Pages
             };
             ActionsView.BindingContext = this;
 
+        }
+
+        async Task RenameBoardAsync()
+        {
+            if (string.IsNullOrWhiteSpace(Board.ID)) return;
+            var nickname = await DisplayPromptAsync("Board nickname", "Choose a name for this board on this iPhone. Leave blank to reset. The Bluetooth name stays unchanged.", "Save", "Cancel", maxLength: 32, initialValue: BoardNicknames.Get(Board));
+            if (nickname == null) return;
+            BoardNicknames.Set(Board, nickname);
+            Title = BoardNicknames.DisplayName(Board);
         }
 
         private void OWBLE_BoardDisconnected()
@@ -290,6 +304,20 @@ namespace OWCE.Pages
         {
             Board.StopLogging();
             return Task.CompletedTask;
+        }
+    }
+    // AI-assisted local display alias; no Bluetooth writes, and never modify Name or ID.
+    internal static class BoardNicknames
+    {
+        static string Key(OWBaseBoard board) => "board_nickname_" + board.ID.ToUpperInvariant();
+        internal static string Get(OWBaseBoard board) => string.IsNullOrWhiteSpace(board?.ID) ? string.Empty : Preferences.Default.Get(Key(board), string.Empty);
+        internal static string DisplayName(OWBaseBoard board) => string.IsNullOrWhiteSpace(Get(board)) ? board.Name : Get(board);
+        internal static void Set(OWBaseBoard board, string value)
+        {
+            if (string.IsNullOrWhiteSpace(board?.ID)) return;
+            var name = value.Trim();
+            if (name.Length == 0) Preferences.Default.Remove(Key(board));
+            else Preferences.Default.Set(Key(board), name);
         }
     }
 }
