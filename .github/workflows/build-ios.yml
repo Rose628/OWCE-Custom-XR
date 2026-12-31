@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Beta 5 source in checkout
+      - name: Verify Beta 6 source in checkout
         run: |
           grep -F 'GPS recording: ON' OWCE/OWCE/Views/PastRidesView.xaml.cs
           grep -F '_gpsRecorder.Start(_currentRide)' OWCE/OWCE/OWBoard.cs
@@ -17,6 +17,10 @@ jobs:
           grep -F 'Ready to Send' OWCE/OWCE/Pages/BoardPage.xaml.cs
           grep -F 'CaptureDiagnostics(uuid, data)' OWCE/OWCE/OWBoard.cs
           grep -F 'EstimateCharge' OWCE/OWCE/Pages/BoardPage.xaml.cs
+          grep -F 'Sending it!' OWCE/OWCE/Pages/BoardPage.xaml.cs
+          grep -F 'Ready for dismount' OWCE/OWCE/Pages/BoardPage.xaml.cs
+          grep -F 'last_board_snapshot' OWCE/OWCE/Pages/BoardPage.xaml.cs
+          grep -F 'ConnectBoardAsync(board, true)' OWCE/OWCE/Pages/BoardListPage.xaml.cs
           git rev-parse HEAD
       - uses: actions/setup-dotnet@v4
         with:
@@ -31,7 +35,7 @@ jobs:
         run: dotnet workload install maui-ios --version 10.0.401
       - name: Compile iPhone device app
         run: |
-          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:MauiVersion=10.0.90 -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.4 -p:ApplicationVersion=5
+          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:MauiVersion=10.0.90 -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.5 -p:ApplicationVersion=6
       - name: Package unsigned IPA for authorized re-signing
         run: |
           set -euo pipefail
@@ -42,11 +46,11 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist
           EXE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist)
           file "package/Payload/OWCE.app/$EXE"
-          (cd package && ditto -c -k --keepParent Payload ../OWCE-Custom-XR-Beta5.ipa)
-          unzip -t OWCE-Custom-XR-Beta5.ipa
+          (cd package && ditto -c -k --keepParent Payload ../OWCE-Custom-XR-Beta6.ipa)
+          unzip -t OWCE-Custom-XR-Beta6.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: OWCE-Custom-XR-Beta5-unsigned
-          path: OWCE-Custom-XR-Beta5.ipa
+          name: OWCE-Custom-XR-Beta6-unsigned
+          path: OWCE-Custom-XR-Beta6.ipa
           if-no-files-found: error
           retention-days: 14
