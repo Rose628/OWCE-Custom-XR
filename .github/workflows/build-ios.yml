@@ -22,7 +22,7 @@ jobs:
         run: dotnet workload install maui-ios --version 10.0.401
       - name: Compile iPhone device app
         run: |
-          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.1 -p:ApplicationVersion=2
+          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:MauiVersion=10.0.90 -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.1 -p:ApplicationVersion=2
       - name: Package unsigned IPA for authorized re-signing
         run: |
           set -euo pipefail
