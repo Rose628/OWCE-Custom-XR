@@ -72,8 +72,11 @@ namespace OWCE.Pages
 
             // Shift title to the right.
             var titleLabel = GetTitleLabel();
-            titleLabel.HorizontalOptions = LayoutOptions.End;
-            titleLabel.Padding = new Thickness(0, 0, 16, 0);
+            titleLabel.HorizontalOptions = LayoutOptions.Start;
+            titleLabel.Margin = new Thickness(48, 0, 0, 0);
+            titleLabel.MaximumWidthRequest = 110;
+            titleLabel.LineBreakMode = LineBreakMode.TailTruncation;
+            SetupStatusBadge();
 
 
             // The bottom bar switches between the dashboard, the actions and the settings.
@@ -113,6 +116,155 @@ namespace OWCE.Pages
 
         }
 
+        // AI-assisted Beta 5: display-only diagnostic badge and observed charge-rate ETA.
+        Button _statusBadge;
+        Microsoft.Maui.Dispatching.IDispatcherTimer _statusTimer;
+        volatile bool _diagnosticConnected = true;
+        int? _chargeStartPercent;
+        int? _chargeLastPercent;
+        long _chargeStartTick;
+        long _chargeLastIncreaseTick;
+        double? _chargeMinutes;
+        string _statusDetails = "Waiting for board telemetry.";
+
+        void SetupStatusBadge()
+        {
+            _statusBadge = new Button { Text = "Awaiting data", FontSize = 11, CornerRadius = 16,
+                HeightRequest = 34, Padding = new Thickness(10, 0), TextColor = Microsoft.Maui.Graphics.Colors.White,
+                BackgroundColor = Microsoft.Maui.Graphics.Color.FromArgb("#454545") };
+            _statusBadge.Clicked += async (_, _) => await ShowDiagnosticsAsync();
+            SetCenterContent(_statusBadge);
+            _statusBadge.HorizontalOptions = LayoutOptions.End;
+            _statusBadge.Margin = new Thickness(0, 0, 10, 0);
+            _statusTimer = Dispatcher.CreateTimer();
+            _statusTimer.Interval = TimeSpan.FromSeconds(1);
+            _statusTimer.Tick += (_, _) => RefreshStatusBadge();
+        }
+
+        void ResetChargeEstimate()
+        {
+            _chargeStartPercent = null;
+            _chargeLastPercent = null;
+            _chargeMinutes = null;
+            _chargeStartTick = 0;
+            _chargeLastIncreaseTick = 0;
+        }
+
+        string EstimateCharge(bool charging, int? percent, long now)
+        {
+            if (!charging || !percent.HasValue) { ResetChargeEstimate(); return "Unavailable"; }
+            int value = percent.Value;
+            if (value == 100) { ResetChargeEstimate(); return "Board reports 100%; charger/balancing may continue"; }
+            if (!_chargeStartPercent.HasValue || value < _chargeLastPercent.GetValueOrDefault())
+            {
+                ResetChargeEstimate();
+                _chargeStartPercent = _chargeLastPercent = value;
+                _chargeStartTick = _chargeLastIncreaseTick = now;
+            }
+            if (value > _chargeLastPercent.GetValueOrDefault())
+            {
+                _chargeLastPercent = value;
+                _chargeLastIncreaseTick = now;
+                double elapsed = (now - _chargeStartTick) / 60000.0;
+                int gain = value - _chargeStartPercent.Value;
+                if (elapsed >= 2 && gain >= 2)
+                    {
+                    double estimate = (100 - value) * elapsed / gain;
+                    _chargeMinutes = estimate <= 1440 ? estimate : null;
+                }
+            }
+            if (now - _chargeLastIncreaseTick > 600000)
+            {
+                ResetChargeEstimate();
+                return "Calculating… (waiting for battery percentage changes)";
+            }
+            if (!_chargeMinutes.HasValue) return "Calculating…";
+            int minutes = Math.Max(1, (int)Math.Ceiling(_chargeMinutes.Value - (now - _chargeLastIncreaseTick) / 60000.0));
+            return $"About {minutes} min; around {DateTime.Now.AddMinutes(minutes):h:mm tt} (estimated battery 100%)";
+        }
+
+        static string FaultMeaning(int code) => code switch
+        {
+            0 => "No numeric fault reported",
+            1 or 2 => "Low battery",
+            3 => "Overcharge warning",
+            4 => "Startup orientation",
+            6 => "Motor stall",
+            7 => "Controller temperature",
+            9 => "Accelerometer",
+            10 => "Controller fault",
+            11 => "Hall sensor fault",
+            13 or 14 => "Overcurrent",
+            15 => "Footpad at startup",
+            16 => "Hardware check",
+            17 => "Battery temperature",
+            18 => "Motor temperature",
+            21 => "Charger connected",
+            _ => "Unknown controller code; check the board's blink code and manual"
+        };
+
+        void RefreshStatusBadge()
+        {
+            if (_statusBadge == null) return;
+            var snapshot = Board.GetDiagnostics();
+            var samples = snapshot.Samples;
+            long now = Environment.TickCount64;
+            var status = samples.GetValueOrDefault(OWBoard.StatusErrorUUID);
+            var rpm = samples.GetValueOrDefault(OWBoard.RpmUUID);
+            var battery = samples.GetValueOrDefault(OWBoard.BatteryPercentUUID);
+            bool linkFresh = _diagnosticConnected && samples.Values.Any(x => now - x.Tick <= 15000);
+            bool supported = Board.HardwareRevision == 4209 && Board.FirmwareRevision == 4134;
+            bool known = linkFresh && supported && status != null;
+            bool recentStatus = known && now - status.Tick <= 30000;
+            int flags = known ? status.Raw >> 8 : 0;
+            int code = known ? status.Raw & 255 : 0;
+            bool charging = known && (code == 21 || (flags & 32) != 0) && (code == 0 || code == 21);
+            bool fault = known && code != 0 && code != 21;
+            int? signedRpm = rpm == null || !linkFresh || now - rpm.Tick > 15000 ? null : (short)rpm.Raw;
+            int? percent = battery == null || !linkFresh ? null : (battery.Raw & 255) != 0 ? battery.Raw & 255 : battery.Raw >> 8;
+            if (percent > 100) percent = null;
+            string eta = EstimateCharge(charging && recentStatus && battery != null && now - battery.Tick <= 600000, percent, now);
+            string label = !_diagnosticConnected ? "Disconnected" : !linkFresh ? "Awaiting data" : !supported ? "Status unsupported" : !known ? "Awaiting status" : fault ? $"Fault {code}" : charging && recentStatus ? (percent == 100 ? "Charging · 100%" : _chargeMinutes.HasValue ? $"Charging · {Math.Max(1, (int)Math.Ceiling(_chargeMinutes.Value - (now - _chargeLastIncreaseTick) / 60000.0))}m" : "Charging · ETA…") : !recentStatus ? "Status not recent" : signedRpm.HasValue && Math.Abs(signedRpm.Value) > 2000 ? "RPM uncertain" : signedRpm.HasValue && signedRpm.Value > 3 ? "Forward?" : signedRpm.HasValue && signedRpm.Value < -3 ? "Reverse?" : (flags & 1) != 0 ? "Rider detected" : signedRpm.HasValue && (flags & 7) == 0 ? "Ready to Send🤙🏻" : "Standby / unknown";
+            _statusBadge.Text = label;
+            _statusBadge.BackgroundColor = Microsoft.Maui.Graphics.Color.FromArgb(fault ? "#AA3030" : charging && recentStatus ? "#216EAB" : label.StartsWith("Ready") ? "#237646" : "#505050");
+            var lines = new List<string> { $"Status: {label}", $"Board: {BoardNicknames.DisplayName(Board)}", $"Hardware {Board.HardwareRevision} / firmware {Board.FirmwareRevision}",
+                "Experimental, read-only community protocol. Not a ride-safety indicator. Forward/reverse sign is unverified on this XR.",
+                known ? $"Last reported status: {status.At.ToLocalTime():g} | raw 0x{status.Raw:X4}; flags 0x{flags:X2}" : "Status: no supported current sample",
+                known ? $"Reported code {code}: {FaultMeaning(code)}" : "Numeric fault code: unknown",
+                known ? $"Rider: {((flags & 1) != 0 ? "detected" : "not detected")} | Pad 1: {((flags & 2) != 0 ? "active" : "inactive")} | Pad 2: {((flags & 4) != 0 ? "active" : "inactive")}" : "Rider and footpads: unavailable",
+                $"Signed RPM (unverified): {signedRpm?.ToString() ?? "unavailable"}", $"Battery: {(percent.HasValue ? percent.Value + "%" : "unavailable")}", $"Charge ETA: {eta}" };
+            if (samples.TryGetValue(OWBoard.CurrentAmpsUUID, out var amps) && linkFresh && now - amps.Tick <= 15000 && supported)
+                lines.Add($"Reported board current: {(short)amps.Raw * 0.002:F2} A (sign/charging semantics unverified)");
+            if (samples.TryGetValue(OWBoard.TemperatureUUID, out var temp) && linkFresh)
+                lines.Add($"Last temperatures: motor {temp.Raw & 255} °C, controller {temp.Raw >> 8} °C");
+            if (samples.TryGetValue(OWBoard.BatteryTemperatureUUID, out var bt) && linkFresh)
+                lines.Add($"Last battery temperature: {bt.Raw & 255} °C");
+            if (samples.TryGetValue(OWBoard.LastErrorCodeUUID, out var last)) lines.Add($"Historical last-error characteristic (raw): 0x{last.Raw:X4}; not an active fault");
+            if (supported && linkFresh && snapshot.Cells.Count > 0)
+            {
+                lines.Add($"Last sampled cells ({snapshot.Cells.Count}/15): " + string.Join(", ", snapshot.Cells.OrderBy(x => x.Key).Select(x => $"{x.Key + 1}: {(x.Value.Raw & 255) * 0.02:F2} V")));
+            }
+            else lines.Add("Cell voltages: unavailable");
+            lines.Add("Session fault history (last 50 transitions; not a controller log):");
+            if (snapshot.Faults.Length == 0) lines.Add("No numeric fault transitions captured.");
+            foreach (var f in snapshot.Faults.Reverse()) lines.Add($"{f.At.ToLocalTime():g}: code {f.Raw & 255}, {FaultMeaning(f.Raw & 255)}");
+            lines.Add("If the board indicates a fault, stop safely and consult the board's own indicators and manual. A 100% estimate is not a charger shutoff or balance indication.");
+            _statusDetails = string.Join("\n\n", lines);
+        }
+
+        async Task ShowDiagnosticsAsync()
+        {
+            RefreshStatusBadge();
+            string report = _statusDetails;
+            var body = new Label { Text = report, FontSize = 15 };
+            var close = new Button { Text = "Close" };
+            var export = new Button { Text = "Share diagnostic snapshot" };
+            var page = new ContentPage { Content = new ScrollView { Content = new VerticalStackLayout { Padding = new Thickness(20, 28), Spacing = 16, Children = { new Label { Text = "Board diagnostics", FontSize = 26, FontAttributes = FontAttributes.Bold }, body, export, close } } } };
+            close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+            export.Clicked += async (_, _) => await Microsoft.Maui.ApplicationModel.DataTransfer.Share.Default.RequestAsync(new Microsoft.Maui.ApplicationModel.DataTransfer.ShareTextRequest { Title = "OWCE XR diagnostics", Text = report });
+            await Navigation.PushModalAsync(page);
+        }
+
         async Task RenameBoardAsync()
         {
             if (string.IsNullOrWhiteSpace(Board.ID)) return;
@@ -124,11 +276,15 @@ namespace OWCE.Pages
 
         private void OWBLE_BoardDisconnected()
         {
+            _diagnosticConnected = false;
+            Board.ResetDiagnostics();
             System.Diagnostics.Debug.WriteLine("OWBLE_BoardDisconnected");
         }
 
         private void OWBLE_BoardReconnecting()
         {
+            _diagnosticConnected = false;
+            Board.ResetDiagnostics();
             System.Diagnostics.Debug.WriteLine("OWBLE_BoardReconnecting");
             
             _reconnectingAlert = new ConnectingAlert(Board.Name, new Command(() =>
@@ -149,6 +305,7 @@ namespace OWCE.Pages
 
         private void OWBLE_BoardReconnected()
         {
+            _diagnosticConnected = true;
             System.Diagnostics.Debug.WriteLine("OWBLE_BoardReconnected");
 
             if (MopupService.Instance.PopupStack.Contains(_reconnectingAlert))
@@ -176,6 +333,8 @@ namespace OWCE.Pages
         protected override void OnAppearing()
         {
             base.OnAppearing();
+            RefreshStatusBadge();
+            _statusTimer?.Start();
 
             if (_hasAppeared == false)
             {
@@ -190,6 +349,7 @@ namespace OWCE.Pages
 
         protected override void OnDisappearing()
         {
+            _statusTimer?.Stop();
             base.OnDisappearing();
         }
 
@@ -238,7 +398,11 @@ namespace OWCE.Pages
 
         public async Task DisconnectAndPop()
         {
+            _statusTimer?.Stop();
             await App.Current.OWBLE.Disconnect();
+            App.Current.OWBLE.BoardDisconnected -= OWBLE_BoardDisconnected;
+            App.Current.OWBLE.BoardReconnecting -= OWBLE_BoardReconnecting;
+            App.Current.OWBLE.BoardReconnected -= OWBLE_BoardReconnected;
 
             Board.StopLogging();
 
