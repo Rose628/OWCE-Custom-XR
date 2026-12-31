@@ -1536,6 +1536,12 @@ namespace OWCE
             {
                 if(IsRecordingRide)return;
                 _currentRide=Ride.CreateNewRide();_events=new OWBoardEventList();
+                var nickname=OWCE.Pages.BoardNicknames.Get(this);
+                if(!string.IsNullOrWhiteSpace(nickname))
+                {
+                    _currentRide.Name=nickname+" · "+_currentRide.Name;
+                    _currentRide.Save();
+                }
                 var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 foreach(var sample in _rideSnapshot.Values)if(now-sample.Timestamp<=5000L)
                     _events.BoardEvents.Add(new OWBoardEvent{Uuid=sample.Uuid,Data=sample.Data,Timestamp=now});
