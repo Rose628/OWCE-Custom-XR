@@ -137,7 +137,7 @@ namespace OWCE.Pages
             _statusBadge.HorizontalOptions = LayoutOptions.End;
             _statusBadge.Margin = new Thickness(0, 0, 10, 0);
             _statusTimer = Dispatcher.CreateTimer();
-            _statusTimer.Interval = TimeSpan.FromSeconds(1);
+            _statusTimer.Interval = TimeSpan.FromMilliseconds(500);
             _statusTimer.Tick += (_, _) => RefreshStatusBadge();
         }
 
@@ -224,14 +224,28 @@ namespace OWCE.Pages
             int? percent = battery == null || !linkFresh ? null : (battery.Raw & 255) != 0 ? battery.Raw & 255 : battery.Raw >> 8;
             if (percent > 100) percent = null;
             string eta = EstimateCharge(charging && recentStatus && battery != null && now - battery.Tick <= 600000, percent, now);
-            string label = !_diagnosticConnected ? "Disconnected" : !linkFresh ? "Awaiting data" : !supported ? "Status unsupported" : !known ? "Awaiting status" : fault ? $"Fault {code}" : charging && recentStatus ? (percent == 100 ? "Charging · 100%" : _chargeMinutes.HasValue ? $"Charging · {Math.Max(1, (int)Math.Ceiling(_chargeMinutes.Value - (now - _chargeLastIncreaseTick) / 60000.0))}m" : "Charging · ETA…") : !recentStatus ? "Status not recent" : signedRpm.HasValue && Math.Abs(signedRpm.Value) > 2000 ? "RPM uncertain" : signedRpm.HasValue && signedRpm.Value > 3 ? "Forward?" : signedRpm.HasValue && signedRpm.Value < -3 ? "Reverse?" : (flags & 1) != 0 ? "Rider detected" : signedRpm.HasValue && (flags & 7) == 0 ? "Ready to Send🤙🏻" : "Standby / unknown";
+            // Use movement magnitude only; direction and individual pad flags are unverified on this XR.
+            bool rpmFresh = signedRpm.HasValue && now - rpm.Tick <= 2000 && Math.Abs(signedRpm.Value) <= 2000;
+            bool riderDetected = known && (flags & 1) != 0;
+            string label;
+            if (!_diagnosticConnected) label = "Disconnected";
+            else if (!linkFresh) label = "Awaiting data";
+            else if (!supported) label = "Status unsupported";
+            else if (!known) label = "Awaiting status";
+            else if (fault) label = $"Fault {code}";
+            else if (charging && recentStatus) label = percent == 100 ? "Charging · 100%" : _chargeMinutes.HasValue ? $"Charging · {Math.Max(1, (int)Math.Ceiling(_chargeMinutes.Value - (now - _chargeLastIncreaseTick) / 60000.0))}m" : "Charging · ETA…";
+            else if (!recentStatus) label = "Status not recent";
+            else if (!rpmFresh) label = riderDetected ? "Rider detected" : "Standby";
+            else if (signedRpm.Value != 0) label = "Sending it!";
+            else if (riderDetected) label = "Ready for dismount";
+            else label = "Ready to Send🤙🏻";
             _statusBadge.Text = label;
-            _statusBadge.BackgroundColor = Microsoft.Maui.Graphics.Color.FromArgb(fault ? "#AA3030" : charging && recentStatus ? "#216EAB" : label.StartsWith("Ready") ? "#237646" : "#505050");
+            _statusBadge.BackgroundColor = Microsoft.Maui.Graphics.Color.FromArgb(fault ? "#AA3030" : charging && recentStatus ? "#216EAB" : label == "Ready to Send🤙🏻" || label == "Sending it!" ? "#237646" : "#505050");
             var lines = new List<string> { $"Status: {label}", $"Board: {BoardNicknames.DisplayName(Board)}", $"Hardware {Board.HardwareRevision} / firmware {Board.FirmwareRevision}",
-                "Experimental, read-only community protocol. Not a ride-safety indicator. Forward/reverse sign is unverified on this XR.",
+                "Experimental, read-only community protocol. Not a ride-safety indicator. Individual pad indicators and direction have been removed; the raw status remains for troubleshooting. Ready for dismount means the latest RPM is zero and the rider flag is set, not that dismounting is safe.",
                 known ? $"Last reported status: {status.At.ToLocalTime():g} | raw 0x{status.Raw:X4}; flags 0x{flags:X2}" : "Status: no supported current sample",
                 known ? $"Reported code {code}: {FaultMeaning(code)}" : "Numeric fault code: unknown",
-                known ? $"Rider: {((flags & 1) != 0 ? "detected" : "not detected")} | Pad 1: {((flags & 2) != 0 ? "active" : "inactive")} | Pad 2: {((flags & 4) != 0 ? "active" : "inactive")}" : "Rider and footpads: unavailable",
+                known ? $"Rider: {((flags & 1) != 0 ? "detected" : "not detected")}" : "Rider status: unavailable",
                 $"Signed RPM (unverified): {signedRpm?.ToString() ?? "unavailable"}", $"Battery: {(percent.HasValue ? percent.Value + "%" : "unavailable")}", $"Charge ETA: {eta}" };
             if (samples.TryGetValue(OWBoard.CurrentAmpsUUID, out var amps) && linkFresh && now - amps.Tick <= 15000 && supported)
                 lines.Add($"Reported board current: {(short)amps.Raw * 0.002:F2} A (sign/charging semantics unverified)");
