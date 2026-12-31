@@ -130,6 +130,7 @@ namespace OWCE.Views
             public Border Border;
             public BoxView Tint;
             public Label Label;
+            public Label Detail;
         }
 
         readonly List<ModeButton> _modeButtons = new List<ModeButton>();
@@ -190,11 +191,14 @@ namespace OWCE.Views
                 InputTransparent = true,
             };
 
-            var grid = new Grid() { Children = { button.Tint, button.Label } };
+            var detail = BoardType == OWBoardType.XR ? DescribeXRMode(name) : null;
+            button.Detail = new Label { Text = detail, FontSize = 12, HorizontalTextAlignment = TextAlignment.Center, InputTransparent = true, IsVisible = detail != null };
+            var text = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(6), VerticalOptions = LayoutOptions.Center, InputTransparent = true, Children = { button.Label, button.Detail } };
+            var grid = new Grid() { Children = { button.Tint, text } };
 
             button.Border = new Border()
             {
-                HeightRequest = 64,
+                HeightRequest = detail == null ? 64 : 96,
                 StrokeThickness = 0,
                 Padding = new Thickness(0),
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle() { CornerRadius = ButtonRadius },
@@ -208,6 +212,18 @@ namespace OWCE.Views
             ApplyModeButtonState(button, false);
             return button;
         }
+
+        // Manufacturer-rated XR speeds are descriptive, not safe targets or hard limits.
+        static string DescribeXRMode(string name) => name.ToLowerInvariant() switch
+        {
+            "sequoia" => "Entry level · 12 mph\nGentle, stable response",
+            "cruz" => "Relaxed · 15 mph\nSmooth, mellow response",
+            "mission" => "All-round · 19 mph\nResponsive, flowing turns",
+            "elevated" => "Hills · 19 mph\nRaised nose angle",
+            "delirium" => "Advanced · 19 mph\nFirm, punchy response",
+            "custom" => "Adjustable · 19 mph\nYour shaping preferences",
+            _ => null
+        };
 
         // The buttons follow the theme's corners (a little less round than the panel they sit in).
         static double ButtonRadius => ThemeManager.CornerRadiusFor(ThemeManager.Current.Corners) * 0.65;
@@ -228,11 +244,13 @@ namespace OWCE.Views
                 // The chosen mode is in the accent colour.
                 button.Tint.SetDynamicResource(VisualElement.BackgroundColorProperty, "RideModeButtonSelectedColor");
                 button.Label.SetDynamicResource(Label.TextColorProperty, "OnRideModeButtonSelectedColor");
+                button.Detail.SetDynamicResource(Label.TextColorProperty, "OnRideModeButtonSelectedColor");
             }
             else
             {
                 button.Tint.SetDynamicResource(VisualElement.BackgroundColorProperty, "RideModeButtonColor");
                 button.Label.SetDynamicResource(Label.TextColorProperty, "OnRideModeButtonColor");
+                button.Detail.SetDynamicResource(Label.TextColorProperty, "OnRideModeButtonColor");
             }
         }
 
