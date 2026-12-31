@@ -4,6 +4,31 @@ This experimental fork is being developed with **OpenAI ChatGPT**, based on [OWC
 
 Target: iOS builds, factory Custom Shaping, and local recorded ride history. Compatibility with XR 4209/4134 and iOS 26 requires physical testing. No firmware updates or changes to factory safety protections are intended. The [CPSC recall remedy](https://www.cpsc.gov/Recalls/2023/Future-Motion-Recalls-Onewheel-Self-Balancing-Electric-Skateboards-Due-to-Crash-Hazard-Four-Deaths-Reported) remains separate; an app cannot substitute for it.
 
+## What this fork is designed for
+
+OWCE Custom XR is an iPhone-first community fork built around the original Onewheel+ XR, specifically hardware **4209** and firmware **4134**. The goal is to provide a useful independent Bluetooth Low Energy dashboard, factory Custom Shaping controls, and locally stored ride history on modern iOS, without requiring a PC or jailbreak for the intended authorized signing/installation workflow. No board firmware changes are made by these additions.
+
+### Features added and refined in this fork
+
+- **iOS 26 build support:** .NET 10 MAUI device builds through GitHub Actions, packaged as an unsigned IPA for authorized re-signing (e.g., Signulous). Build success does not guarantee installation on every iPhone.
+- **Factory Custom Shaping:** XR-focused shaping controls using the existing board interface, plus ride-mode selection and descriptive mode labels where supported by the board.
+- **Ride analytics:** local trip history, distance, speed, battery usage, regeneration and recorded telemetry when the controller supplies the underlying samples. Missing samples are explicitly marked unavailable.
+- **GPS recording and ride review:** opt-in iPhone location recording, route review, time-based replay and elevation data when supported by the recorded samples. Location permissions and accurate data are required.
+- **Board nicknames:** locally saved display names; does not rename the actual Bluetooth peripheral.
+- **Beta 5 live status:** charging, disconnected, rider/footpad indicators, Ready to Send🤙🏻, and experimental signed-RPM movement direction. The badge is informational and not a safety or readiness guarantee.
+- **Charging ETA:** estimated time to reported 100% based on observed changes in charge percentage; no estimate until sufficient recent telemetry. It does not control charging or certify cell balancing.
+- **Diagnostics:** experimental controller fault-code explanations, session fault history, available battery cell voltages and temperature/current readings, and shareable diagnostic snapshots.
+
+### Current beta and installation
+
+**Beta 5 (v1.4, build 5)** compiled and packaged successfully for iPhone on GitHub Actions. See [the Beta 5 build and artifact](https://github.com/Rose628/OWCE-Custom-XR/actions/runs/53020787050). Download the ZIP artifact, extract the unsigned IPA, and use an authorized signing service to sign and install it. Artifacts expire; a new workflow run can produce a new build.
+
+This is experimental software, not an official Future Motion app. The new status decoder, signed direction, fault interpretations and charging ETA still require real-board validation on the target XR. GPS and ride analytics depend on the phone and board supplying valid data. Do not use the status badge or ETA to make riding or charging safety decisions. Factory warnings and the manufacturer's recall guidance still apply. SimpleStop has not been added for the original XR.
+
+### Development and attribution
+
+This fork was developed with AI assistance from **OpenAI ChatGPT**, with feature requirements and iPhone testing driven by the project owner. The original OWCE and OWCE Remixed authors, all upstream contributor credits, and GPL-3.0 licensing remain intact. Android and other board models are inherited from upstream and are not the primary validation target of this fork.
+
 ## Original upstream documentation
 
 Onewheel Community Edition (OWCE) App
