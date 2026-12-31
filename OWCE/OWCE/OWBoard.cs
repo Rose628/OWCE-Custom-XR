@@ -700,7 +700,9 @@ namespace OWCE
         IOWBLE _owble;
 
         OWBoardEventList _events = new OWBoardEventList();
-        List<OWBoardEvent> _initialEvents;
+        readonly object _rideLogGate=new object();
+        readonly Dictionary<string,OWBoardEvent> _rideSnapshot=new Dictionary<string,OWBoardEvent>();
+        OWCE.Views.RideGpsRecorder _gpsRecorder;
         Ride _currentRide = null;
         bool _keepHandshakeBackgroundRunning = false;
         List<byte> _handshakeBuffer = null;
@@ -748,6 +750,9 @@ namespace OWCE
 
         void LogData(string characteristicGuid, byte[] data)
         {
+            lock (_rideLogGate)
+            {
+                if (!IsRecordingRide || _events == null || data == null) return;
             var byteString = ByteString.CopyFrom(data);
 #if DEBUG
             // Remove serials from debug builds recording data.
@@ -771,6 +776,7 @@ namespace OWCE
             if (_events.BoardEvents.Count > 1000)
             {
                 SaveEvents();
+            }
             }
         }
 
@@ -1232,28 +1238,12 @@ namespace OWCE
 
             uuid = uuid.ToUpper();
 
-            if (initialData)
+            lock (_rideLogGate)
             {
-                if (IsRecordingRide)
-                {
-                    LogData(uuid, data);
-                }
-                else
-                {
-                    if (_initialEvents == null)
-                    {
-                        _initialEvents = new List<OWBoardEvent>();
-                    }
-
-                    _initialEvents.Add(new OWBoardEvent()
-                    {
-                        Uuid = uuid,
-                        Data = ByteString.CopyFrom(data),
-                        Timestamp = DateTime.UtcNow.Ticks,
-                    });
-                }
+                if(uuid==TripOdometerUUID||uuid==TripAmpHoursUUID||uuid==TripRegenAmpHoursUUID||uuid==BatteryPercentUUID||uuid==RpmUUID||uuid==CurrentAmpsUUID)
+                    _rideSnapshot[uuid]=new OWBoardEvent{Uuid=uuid,Data=ByteString.CopyFrom(data),Timestamp=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()};
+                if(initialData&&IsRecordingRide)LogData(uuid,data);
             }
-
 
             if (data.Length != 2)
                 return;
@@ -1542,62 +1532,26 @@ namespace OWCE
 
         public void StartLogging()
         {
-            if (IsRecordingRide)
+            lock(_rideLogGate)
             {
-                return;
+                if(IsRecordingRide)return;
+                _currentRide=Ride.CreateNewRide();_events=new OWBoardEventList();
+                var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                foreach(var sample in _rideSnapshot.Values)if(now-sample.Timestamp<=5000L)
+                    _events.BoardEvents.Add(new OWBoardEvent{Uuid=sample.Uuid,Data=sample.Data,Timestamp=now});
+                IsRecordingRide=true;
+                _gpsRecorder=new OWCE.Views.RideGpsRecorder();_gpsRecorder.Start(_currentRide);
             }
-
-            _currentRide = Ride.CreateNewRide();
-
-            //_currentLogFile = Path.Combine(App.Current.LogsDirectory, filename);
-
-
-            IsRecordingRide = true;
-            _events = new OWBoardEventList();
-            if (_initialEvents != null)
-            {
-                _events.BoardEvents.AddRange(_initialEvents);
-            }
-
-            /*
-            if (CrossGeolocator.Current.IsGeolocationAvailable)
-            {
-                CrossGeolocator.Current.DesiredAccuracy = 1;
-
-                await CrossGeolocator.Current.StartListeningAsync(TimeSpan.FromSeconds(5), 10, true);
-
-                CrossGeolocator.Current.PositionChanged += PositionChanged;
-                CrossGeolocator.Current.PositionError += PositionError;
-
-            }
-            */
         }
-
         public void StopLogging()
         {
-            if (IsRecordingRide == false)
+            lock(_rideLogGate)
             {
-                return;
-            }
-
-            IsRecordingRide = false;
-
-            /*
-            await CrossGeolocator.Current.StopListeningAsync(); 
-            CrossGeolocator.Current.PositionChanged -= PositionChanged;
-            CrossGeolocator.Current.PositionError -= PositionError;
-            */
-
-            SaveEvents();
-
-            if (_currentRide != null)
-            {
-                _currentRide.EndTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                _currentRide.EndTime = DateTime.Now;
-                _currentRide.Save();
+                if(!IsRecordingRide)return;
+                IsRecordingRide=false;_gpsRecorder?.Stop();_gpsRecorder=null;SaveEvents();
+                if(_currentRide!=null){_currentRide.EndTimestamp=DateTimeOffset.UtcNow.ToUnixTimeSeconds();_currentRide.EndTime=DateTime.Now;_currentRide.Save();}
             }
         }
-
 
         /*
         double _oldLat = 0;
