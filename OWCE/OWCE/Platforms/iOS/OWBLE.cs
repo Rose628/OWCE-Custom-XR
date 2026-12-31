@@ -255,7 +255,7 @@ namespace OWCE.iOS.DependencyImplementations
                 }
             }
 
-            _connectionCompletionSource.SetResult(true);
+            if (!_requestingDisconnect) _connectionCompletionSource?.TrySetResult(true);
 
             //BoardConnected?.Invoke(null);
             //BoardConnected?.Invoke(new OWBoard(_board));
@@ -388,6 +388,7 @@ namespace OWCE.iOS.DependencyImplementations
         public void CentralManager_ConnectedPeripheral(CBCentralManager central, CBPeripheral peripheral)
         {
             Debug.WriteLine("CentralManager_ConnectedPeripheral: " + peripheral.Name);
+            if (_requestingDisconnect) { central.CancelPeripheralConnection(peripheral); return; }
 
             if (_reconnecting)
             {
@@ -423,7 +424,9 @@ namespace OWCE.iOS.DependencyImplementations
             }
             else
             {
-                Reconnect();
+                if (_connectionCompletionSource?.Task.IsCompleted == false)
+                    _connectionCompletionSource.TrySetResult(false);
+                else Reconnect();
             }
         }
 
@@ -431,12 +434,14 @@ namespace OWCE.iOS.DependencyImplementations
         public void CentralManager_FailedToConnectPeripheral(CBCentralManager central, CBPeripheral peripheral, NSError error)
         {
             Debug.WriteLine("CentralManager_FailedToConnectPeripheral");
+            if (_requestingDisconnect) { _connectionCompletionSource?.TrySetResult(false); return; }
             if (_reconnecting)
             {
                 Reconnect();
             }
             else
             {
+                _connectionCompletionSource?.TrySetResult(false);
                 ErrorOccurred?.Invoke("Unable to connect to board.");
             }
 
@@ -493,13 +498,14 @@ namespace OWCE.iOS.DependencyImplementations
       
 #region IOWBLE
    
-        public Task<bool> Connect(OWBaseBoard board, CancellationToken cancellationToken)
+        public async Task<bool> Connect(OWBaseBoard board, CancellationToken cancellationToken)
         {
             _requestingDisconnect = false;
             _reconnecting = false;
 
-            _connectionCompletionSource = new TaskCompletionSource<bool>();
+            _connectionCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            if (cancellationToken.IsCancellationRequested) return false;
             if (board.NativePeripheral is CBPeripheral peripheral)
             {
                 _board = board;
@@ -522,7 +528,16 @@ namespace OWCE.iOS.DependencyImplementations
                 _connectionCompletionSource.SetResult(false);
             }
 
-            return _connectionCompletionSource.Task;
+            var completion = _connectionCompletionSource;
+            // AI-assisted: cancellation is honored for foreground auto-connect and manual connection.
+            using var registration = cancellationToken.Register(() =>
+            {
+                if (completion.Task.IsCompleted) return;
+                _requestingDisconnect = true;
+                if (_peripheral != null) _centralManager?.CancelPeripheralConnection(_peripheral);
+                completion.TrySetResult(false);
+            });
+            return await completion.Task;
         }
 
         void Reconnect()
