@@ -125,6 +125,8 @@ namespace OWCE.Pages
         long _chargeStartTick;
         long _chargeLastIncreaseTick;
         double? _chargeMinutes;
+        long _lastCacheTick;
+        int? _lastCachedBattery;
         string _statusDetails = "Waiting for board telemetry.";
 
         void SetupStatusBadge()
@@ -264,6 +266,30 @@ namespace OWCE.Pages
             foreach (var f in snapshot.Faults.Reverse()) lines.Add($"{f.At.ToLocalTime():g}: code {f.Raw & 255}, {FaultMeaning(f.Raw & 255)}");
             lines.Add("If the board indicates a fault, stop safely and consult the board's own indicators and manual. A 100% estimate is not a charger shutoff or balance indication.");
             _statusDetails = string.Join("\n\n", lines);
+            // AI-assisted: keep a timestamped, local offline snapshot, never a live safety state.
+            if (linkFresh && battery != null && percent.HasValue && now - battery.Tick <= 600000 &&
+                (_lastCachedBattery != percent || now - _lastCacheTick >= 10000))
+            {
+                _lastCacheTick = now;
+                _lastCachedBattery = percent;
+                string Sample(string uuid, Func<ushort, string> format) => samples.TryGetValue(uuid, out var v) ? $"{format(v.Raw)} (sampled {v.At.ToLocalTime():g})" : "Unavailable";
+                var saved = new List<string> {
+                    $"{BoardNicknames.DisplayName(Board)} — {percent}% battery",
+                    $"Offline snapshot saved {DateTime.Now:g}. Battery sampled {battery.At.ToLocalTime():g}.",
+                    $"Battery: {percent}% (last reported, not current)",
+                    $"Pack voltage: {Sample(OWBoard.BatteryVoltageUUID, v => (v * 0.1).ToString("F1") + " V")}",
+                    $"Board current: {Sample(OWBoard.CurrentAmpsUUID, v => ((short)v * 0.002).ToString("F2") + " A")}",
+                    $"Motor temperature: {Sample(OWBoard.TemperatureUUID, v => (v & 255) + " °C")}",
+                    $"Controller temperature: {Sample(OWBoard.TemperatureUUID, v => (v >> 8) + " °C")}",
+                    $"Battery temperature: {Sample(OWBoard.BatteryTemperatureUUID, v => (v & 255) + " °C")}",
+                    $"Trip energy used: {Sample(OWBoard.TripAmpHoursUUID, v => (v * 0.00018).ToString("F3") + " Ah")}",
+                    $"Trip regeneration: {Sample(OWBoard.TripRegenAmpHoursUUID, v => (v * 0.00018).ToString("F3") + " Ah")}",
+                    $"Hardware {Board.HardwareRevision} / Firmware {Board.FirmwareRevision}",
+                    "These are cached measurements. Connect to see live values; charging ETA and readiness are never inferred while offline."
+                };
+                if (supported) Preferences.Default.Set("last_board_snapshot", string.Join("\n", saved));
+            }
+
         }
 
         async Task ShowDiagnosticsAsync()
@@ -412,6 +438,8 @@ namespace OWCE.Pages
 
         public async Task DisconnectAndPop()
         {
+            _lastCacheTick = 0;
+            RefreshStatusBadge();
             _statusTimer?.Stop();
             await App.Current.OWBLE.Disconnect();
             App.Current.OWBLE.BoardDisconnected -= OWBLE_BoardDisconnected;
