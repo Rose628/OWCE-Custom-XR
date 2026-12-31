@@ -19,6 +19,13 @@ OWCE Custom XR is an iPhone-first community fork built around the original Onewh
 - **Charging ETA:** estimated time to reported 100% based on observed changes in charge percentage; no estimate until sufficient recent telemetry. It does not control charging or certify cell balancing.
 - **Diagnostics:** experimental controller fault-code explanations, session fault history, available battery cell voltages and temperature/current readings, and shareable diagnostic snapshots.
 
+### Beta 6 (v1.5, build 6) — in validation
+
+- Simplified live status: **Sending it!** while movement is reported, **Ready for dismount** when stationary RPM and rider presence are reported, and **Ready to Send🤙🏻** when stationary with no rider detected. These labels are informational, not safety instructions.
+- Removed unverified individual footpad indicators and direction labels; raw telemetry remains in diagnostics.
+- Auto-connect to the last successfully connected iOS peripheral, with a switch to disable it. After manual disconnect the app does not immediately reconnect. Connect manually once after installing this version to establish the remembered board.
+- **Sleeping 😴** card shows the last recorded battery and available telemetry locally, with sample timestamps, even when the board is not connected. Cached stats are not live.
+
 ### Current beta and installation
 
 **Beta 5 (v1.4, build 5)** compiled and packaged successfully for iPhone on GitHub Actions. See [the Beta 5 build and artifact](https://github.com/Rose628/OWCE-Custom-XR/actions/runs/53020787050). Download the ZIP artifact, extract the unsigned IPA, and use an authorized signing service to sign and install it. Artifacts expire; a new workflow run can produce a new build.
