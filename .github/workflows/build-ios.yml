@@ -13,6 +13,7 @@ jobs:
         run: |
           grep -F 'GPS recording: ON' OWCE/OWCE/Views/PastRidesView.xaml.cs
           grep -F '_gpsRecorder.Start(_currentRide)' OWCE/OWCE/OWBoard.cs
+          grep -F 'BoardNicknames.DisplayName(Board)' OWCE/OWCE/Pages/BoardPage.xaml.cs
           git rev-parse HEAD
       - uses: actions/setup-dotnet@v4
         with:
@@ -27,7 +28,7 @@ jobs:
         run: dotnet workload install maui-ios --version 10.0.401
       - name: Compile iPhone device app
         run: |
-          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:MauiVersion=10.0.90 -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.2 -p:ApplicationVersion=3
+          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:MauiVersion=10.0.90 -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.3 -p:ApplicationVersion=4
       - name: Package unsigned IPA for authorized re-signing
         run: |
           set -euo pipefail
@@ -38,11 +39,11 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist
           EXE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist)
           file "package/Payload/OWCE.app/$EXE"
-          (cd package && ditto -c -k --keepParent Payload ../OWCE-Custom-XR-Beta3.ipa)
-          unzip -t OWCE-Custom-XR-Beta3.ipa
+          (cd package && ditto -c -k --keepParent Payload ../OWCE-Custom-XR-Beta4.ipa)
+          unzip -t OWCE-Custom-XR-Beta4.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: OWCE-Custom-XR-Beta3-unsigned
-          path: OWCE-Custom-XR-Beta3.ipa
+          name: OWCE-Custom-XR-Beta4-unsigned
+          path: OWCE-Custom-XR-Beta4.ipa
           if-no-files-found: error
           retention-days: 14
