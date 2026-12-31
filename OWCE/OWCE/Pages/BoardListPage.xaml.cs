@@ -88,6 +88,7 @@ namespace OWCE.Pages
 
             InitializeComponent();
             BindingContext = this;
+            SetupLastBoardCard();
 
             _scanningView = new Grid()
             {
@@ -152,6 +153,7 @@ namespace OWCE.Pages
             Pager.Select(1);
             Pager.TabSelected += (index, fromDrag) =>
             {
+                _activeBoardTab = index;
                 if (index == 0)
                 {
                     PastRidesTab.Refresh();
@@ -178,6 +180,53 @@ namespace OWCE.Pages
             */
         }
 
+        // AI-assisted Beta 6: last-board snapshot and opt-out auto-connect by exact peripheral ID.
+        bool _listVisible;
+        bool _connectingBoard;
+        bool _autoAttempted;
+        int _activeBoardTab = 1;
+        Label _lastBoardSummary;
+        Button _lastBoardStats;
+        const string LastBoardIdKey = "last_connected_board_id";
+        const string AutoConnectKey = "auto_connect_last_board";
+
+        void SetupLastBoardCard()
+        {
+            if (MainRefreshView.Parent is not Grid grid) return;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Star });
+            Grid.SetRow(BackgroundLogoImage, 1);
+            Grid.SetRow(MainRefreshView, 1);
+            Grid.SetRow(EmptyHint, 1);
+            _lastBoardSummary = new Label { FontSize = 16, LineBreakMode = LineBreakMode.WordWrap };
+            _lastBoardStats = new Button { Text = "View last board stats", FontSize = 13 };
+            _lastBoardStats.Clicked += async (_, _) =>
+            {
+                string saved = Preferences.Default.Get("last_board_snapshot", "");
+                if (!string.IsNullOrEmpty(saved)) await DisplayAlertAsync("Sleeping 😴 — last recorded stats", saved, "Close");
+            };
+            var toggle = new Switch { IsToggled = Preferences.Default.Get(AutoConnectKey, true) };
+            toggle.Toggled += (_, e) =>
+            {
+                Preferences.Default.Set(AutoConnectKey, e.Value);
+                if (e.Value) { _autoAttempted = false; _ = StartScanning(); }
+            };
+            var autoRow = new HorizontalStackLayout { Spacing = 12, Children = { new Label { Text = "Auto-connect last board", VerticalOptions = LayoutOptions.Center }, toggle } };
+            var card = new VerticalStackLayout { Padding = new Thickness(16, 10), Spacing = 6, Children = { _lastBoardSummary, _lastBoardStats, autoRow } };
+            Grid.SetRow(card, 0);
+            grid.Children.Add(card);
+            UpdateLastBoardCard();
+        }
+
+        void UpdateLastBoardCard()
+        {
+            if (_lastBoardSummary == null) return;
+            string saved = Preferences.Default.Get("last_board_snapshot", "");
+            var lines = saved.Split('\n');
+            _lastBoardSummary.Text = string.IsNullOrWhiteSpace(saved) ? "No saved board stats yet" : $"Sleeping 😴 — {lines[0]}\n{(lines.Length > 1 ? lines[1] : "Last recorded (not live)")}";
+            _lastBoardStats.IsVisible = !string.IsNullOrWhiteSpace(saved);
+        }
+
         Thickness _safeInsets;
 
         SettingsView _settings;
@@ -198,6 +247,8 @@ namespace OWCE.Pages
         protected override async void OnAppearing()
         {
             base.OnAppearing();
+            _listVisible = true;
+            UpdateLastBoardCard();
 
             if (_hasAppeared == false)
             {
@@ -328,6 +379,7 @@ namespace OWCE.Pages
 
         protected override void OnDisappearing()
         {
+            _listVisible = false;
             base.OnDisappearing();
 
             //App.Current.OWBLE.ErrorOccurred -= OWBLE_ErrorOccurred;
@@ -359,6 +411,11 @@ namespace OWCE.Pages
 
         void OWBLE_BoardDiscovered(OWBaseBoard board)
         {
+            MainThread.BeginInvokeOnMainThread(() => _ = HandleDiscoveredAsync(board));
+        }
+
+        async Task HandleDiscoveredAsync(OWBaseBoard board)
+        {
             Debug.WriteLine($"OWBLE_BoardDiscovered: {board.Name} {board.ID}");
             var boardIndex = Boards.IndexOf(board);
             if (boardIndex == -1)
@@ -371,6 +428,14 @@ namespace OWCE.Pages
                 Boards[boardIndex].Name = board.Name;
                 Boards[boardIndex].IsAvailable = true;
                 Boards[boardIndex].NativePeripheral = board.NativePeripheral;
+            }
+            if (_listVisible && _activeBoardTab == 1 && !_connectingBoard && !_autoAttempted &&
+                DeviceInfo.Platform == DevicePlatform.iOS && Preferences.Default.Get(AutoConnectKey, true) &&
+                MopupService.Instance.PopupStack.Count == 0 && !string.IsNullOrEmpty(board.ID) &&
+                string.Equals(Preferences.Default.Get(LastBoardIdKey, ""), board.ID, StringComparison.OrdinalIgnoreCase))
+            {
+                _autoAttempted = true;
+                await ConnectBoardAsync(board, true);
             }
         }
 
@@ -393,8 +458,15 @@ namespace OWCE.Pages
 
 
 
-        async Task BoardSelectedAsync(OWBaseBoard baseBoard)
+        Task BoardSelectedAsync(OWBaseBoard baseBoard) => ConnectBoardAsync(baseBoard, false);
+
+        async Task ConnectBoardAsync(OWBaseBoard baseBoard, bool automatic)
         {
+            if (_connectingBoard || !_listVisible) return;
+            _autoAttempted = true;
+            _connectingBoard = true;
+            try
+            {
             if (baseBoard == null)
             {
                 return;
@@ -406,7 +478,8 @@ namespace OWCE.Pages
 
                 //_selectedBoard = board;
 
-                var cancellationTokenSource = new CancellationTokenSource();
+                using var cancellationTokenSource = new CancellationTokenSource();
+                if (automatic) cancellationTokenSource.CancelAfter(TimeSpan.FromSeconds(20));
 
                 var connectingAlert = new Popup.ConnectingAlert(baseBoard.Name, new Command(() =>
                 {
@@ -424,6 +497,7 @@ namespace OWCE.Pages
                 await MopupService.Instance.PopAllAsync();
                 if (board != null)
                 {
+                    if (!string.IsNullOrWhiteSpace(board.ID)) Preferences.Default.Set(LastBoardIdKey, board.ID);
                     await Navigation.PushModalAsync(new NavigationPage(new BoardPage(board)));
                     // Publish notification that board was connected
                     IWatch watchService = App.GetService<IWatch>();
@@ -451,6 +525,18 @@ namespace OWCE.Pages
             {
                 var alert = new Pages.Popup.Alert("Error", $"{baseBoard.Name} is not available.");
                 await MopupService.Instance.PushAsync(alert, true);
+            }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Board connection failed: " + ex.Message);
+                await MopupService.Instance.PopAllAsync();
+                if (!automatic) await DisplayAlertAsync("Connection", "Unable to connect to the board. Try again.", "OK");
+            }
+            finally
+            {
+                _connectingBoard = false;
+                if (_listVisible && Navigation.ModalStack.Count == 0) await StartScanning();
             }
         }
 
