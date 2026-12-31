@@ -1,0 +1,43 @@
+name: Experimental iOS IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.401'
+      - name: Select matching Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          dotnet --version
+      - name: Install iOS workload
+        run: dotnet workload install maui-ios --version 10.0.401
+      - name: Compile iPhone device app
+        run: |
+          dotnet build OWCE/OWCE/OWCE.csproj -c Release -f net10.0-ios -r ios-arm64 -p:TargetFrameworks=net10.0-ios -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false -p:ApplicationId=com.owcommunity.owce.customxr -p:ApplicationTitle='OWCE Custom XR' -p:ApplicationDisplayVersion=1.1 -p:ApplicationVersion=2
+      - name: Package unsigned IPA for authorized re-signing
+        run: |
+          set -euo pipefail
+          APP=$(find OWCE/OWCE/bin/Release/net10.0-ios/ios-arm64 -maxdepth 2 -type d -name '*.app' -print -quit)
+          test -n "$APP"
+          mkdir -p package/Payload
+          ditto "$APP" "package/Payload/OWCE.app"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist
+          EXE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' package/Payload/OWCE.app/Info.plist)
+          file "package/Payload/OWCE.app/$EXE"
+          (cd package && ditto -c -k --keepParent Payload ../OWCE-Custom-XR-experimental.ipa)
+          unzip -t OWCE-Custom-XR-experimental.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OWCE-Custom-XR-experimental-unsigned
+          path: OWCE-Custom-XR-experimental.ipa
+          if-no-files-found: error
+          retention-days: 14
