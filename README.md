@@ -1,3 +1,11 @@
+# OWCE Custom XR — AI-assisted community fork
+
+This experimental fork is being developed with **OpenAI ChatGPT**, based on [OWCE Remixed](https://github.com/11moo11/OWCE_Remixed) and [OWCE](https://github.com/OnewheelCommunityEdition/OWCE_App). Original project by @beeradmoore; upstream contributor credits and GPL-3.0 license are retained. The fork is not endorsed by Future Motion.
+
+Target: iOS builds, factory Custom Shaping, and local recorded ride history. Compatibility with XR 4209/4134 and iOS 26 requires physical testing. No firmware updates or changes to factory safety protections are intended. The [CPSC recall remedy](https://www.cpsc.gov/Recalls/2023/Future-Motion-Recalls-Onewheel-Self-Balancing-Electric-Skateboards-Due-to-Crash-Hazard-Four-Deaths-Reported) remains separate; an app cannot substitute for it.
+
+## Original upstream documentation
+
 Onewheel Community Edition (OWCE) App
 ===========
 
