@@ -467,6 +467,10 @@ namespace OWCE
                 Debug.WriteLine("RequestCustomShapingValuesAsync unsubscribe: " + err.Message);
             }
 
+            AngleOffset = null;
+            TurnCompensation = null;
+            Aggressiveness = null;
+            OnPropertyChanged(nameof(HasCustomShapingValues));
             await _owble.SubscribeValue(RideTraitsUUID, true);
         }
 
@@ -474,38 +478,42 @@ namespace OWCE
         /// Writes one custom shaping value. Returns null on success, or a message explaining why it was not written.
         /// The value is clamped to the supported range and nothing is sent unless the board is in Custom ride mode.
         /// </summary>
+        // AI-assisted safety-oriented application guard; does not modify controller firmware.
+        private readonly System.Threading.SemaphoreSlim _shapingWriteGate = new(1, 1);
+
         public async Task<string> SetCustomShapingValueAsync(RideTrait trait, double displayValue)
         {
-            if (CustomShaping.IsShapingTrait(trait) == false)
-            {
-                return "That setting can not be changed here.";
-            }
-
-            if (CanCustomShape == false)
-            {
-                return "This board does not support custom shaping.";
-            }
-
-            if (IsInCustomRideMode == false)
-            {
-                return "Switch the board to Custom ride mode first.";
-            }
-
-            var raw = CustomShaping.DisplayToRaw(trait, displayValue);
-            var frame = CustomShaping.BuildFrame(trait, raw);
-
+            if (!CustomShaping.IsShapingTrait(trait) || !double.IsFinite(displayValue))
+                return "Invalid custom setting.";
+            if (!CanCustomShape || !IsInCustomRideMode || !HasCustomShapingValues)
+                return "Select Custom and wait for all settings to be read from the board.";
+            if (BoardType != OWBoardType.XR || HardwareRevision != 4209 || FirmwareRevision != 4134)
+                return "This experimental build only permits Custom Shaping writes on the target XR 4209 / 4134.";
+            if (!await _shapingWriteGate.WaitAsync(0))
+                return "A previous change is still being verified.";
             try
             {
-                await _owble.WriteValue(RideTraitsUUID, frame, true);
+                // Require fresh controller telemetry; never trust a default or old zero RPM.
+                var mode = await _owble.ReadValue(RideModeUUID).WaitAsync(TimeSpan.FromSeconds(4));
+                var rpm = await _owble.ReadValue(RpmUUID).WaitAsync(TimeSpan.FromSeconds(4));
+                if (mode == null || mode.Length != 2 || BitConverter.ToUInt16(mode, 0) != CustomShapingRideMode ||
+                    rpm == null || rpm.Length != 2 || BitConverter.ToUInt16(rpm, 0) != 0 || !IsInCustomRideMode || RPM != 0)
+                    return "Stop, dismount, and select Custom before changing settings.";
+                var raw = CustomShaping.DisplayToRaw(trait, displayValue);
+                await _owble.WriteValue(RideTraitsUUID, CustomShaping.BuildFrame(trait, raw), true);
+                // No optimistic cached value: request fresh notification values and compare the result.
+                await RequestCustomShapingValuesAsync().WaitAsync(TimeSpan.FromSeconds(4));
+                for (var retry = 0; retry < 30 && !HasCustomShapingValues; retry++)
+                    await Task.Delay(100);
+                return HasCustomShapingValues && GetCustomShapingValue(trait) == raw
+                    ? null : "The board has not confirmed this setting. Reload or reconnect before relying on it.";
             }
             catch (Exception err)
             {
-                Debug.WriteLine("SetCustomShapingValueAsync: " + err.Message);
-                return "Could not send the change to the board.";
+                Debug.WriteLine("Custom shaping verification: " + err.Message);
+                return "Unable to verify the setting. Reconnect before relying on a change.";
             }
-
-            SetCustomShapingValue(trait, raw);
-            return null;
+            finally { _shapingWriteGate.Release(); }
         }
 
         private bool? _simpleStopEnabled = null;
