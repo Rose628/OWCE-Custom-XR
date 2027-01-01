@@ -91,6 +91,11 @@ namespace OWCE.Views
                 new CustomShapingControl(RideTrait.TurnCompensation, TurnCompensationSlider, TurnCompensationValueLabel, "F1", ""),
                 new CustomShapingControl(RideTrait.AngleOffset, AngleOffsetSlider, AngleOffsetValueLabel, "F1", "°"),
             };
+            foreach (var control in _customShapingControls)
+            {
+                control.ValueLabel.Text = "—";
+                AddShapingRuler(control);
+            }
         }
 
         protected override void OnBindingContextChanged()
@@ -367,11 +372,59 @@ namespace OWCE.Views
             }
         }
 
+        // AI-assisted Beta 7: a noninteractive, theme-aware scale below each native slider.
+        static void AddShapingRuler(CustomShapingControl control)
+        {
+            if (control.Slider.Parent is not VerticalStackLayout group) return;
+            bool angle = control.Trait == RideTrait.AngleOffset;
+            var ruler = new AbsoluteLayout { HeightRequest = 27, InputTransparent = true, HorizontalOptions = LayoutOptions.Fill };
+            double min = control.Slider.Minimum, max = control.Slider.Maximum;
+            int divisions = angle ? 18 : 20;
+            var marks = new List<(double Position, BoxView Tick, Label Number, double Height)>();
+            for (int i = 0; i <= divisions; i++)
+            {
+                double position = (double)i / divisions;
+                double value = min + (max - min) * position;
+                bool major = angle ? i % 4 == 0 || i == divisions : i % 4 == 0;
+                bool medium = i % 2 == 0;
+                double height = major ? 9 : medium ? 6 : 3;
+                var tick = new BoxView { Opacity = major ? 0.65 : 0.35, InputTransparent = true };
+                tick.SetDynamicResource(VisualElement.BackgroundColorProperty, "MutedTextColor");
+                ruler.Children.Add(tick);
+                Label number = null;
+                if (major)
+                {
+                    string text = angle ? value.ToString("+0.#;-0.#;0", System.Globalization.CultureInfo.CurrentCulture) + "°" : value.ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+                    number = new Label { Text = text, FontSize = 10, HorizontalTextAlignment = TextAlignment.Center, Opacity = 0.85, InputTransparent = true };
+                    number.SetDynamicResource(Label.TextColorProperty, "MutedTextColor");
+                    ruler.Children.Add(number);
+                }
+                marks.Add((position, tick, number, height));
+            }
+            ruler.SizeChanged += (_, _) =>
+            {
+                if (ruler.Width <= 32) return;
+                // Native iOS slider thumbs have an inset; leave the same approximate inset for the ruler.
+                foreach (var mark in marks)
+                {
+                    double x = 16 + mark.Position * (ruler.Width - 32);
+                    AbsoluteLayout.SetLayoutBounds(mark.Tick, new Microsoft.Maui.Graphics.Rect(x - 0.5, 0, 1, mark.Height));
+                    if (mark.Number != null)
+                        AbsoluteLayout.SetLayoutBounds(mark.Number, new Microsoft.Maui.Graphics.Rect(x - 19, 10, 38, 16));
+                }
+            };
+            group.Children.Add(ruler);
+        }
+
+        static string FormatShapingValue(CustomShapingControl control, double value) =>
+            Snap(value).ToString(control.Format, System.Globalization.CultureInfo.CurrentCulture) + control.Suffix;
+
         // Values are snapped to 0.1 which is also what the board can sensibly represent.
         static double Snap(double value) => Math.Round(value, 1);
 
         void RefreshCustomShaping()
         {
+            if (_customShapingControls == null) return;
             var board = _board;
 
             var show = board != null && board.CanCustomShape && board.IsInCustomRideMode;
@@ -403,11 +456,14 @@ namespace OWCE.Views
                     var raw = board.GetCustomShapingValue(control.Trait);
                     if (raw.HasValue)
                     {
-                        control.Slider.Value = Snap(CustomShaping.RawToDisplay(control.Trait, raw.Value));
+                        double displayed = Snap(CustomShaping.RawToDisplay(control.Trait, raw.Value));
+                        control.Slider.Value = displayed;
+                        // Always populate the label even if ValueChanged does not fire (e.g. zero).
+                        control.ValueLabel.Text = FormatShapingValue(control, displayed);
                     }
                     else
                     {
-                        control.ValueLabel.Text = "-";
+                        control.ValueLabel.Text = "—";
                     }
                 }
             }
@@ -439,10 +495,11 @@ namespace OWCE.Views
 
         void Slider_ValueChanged(object sender, ValueChangedEventArgs e)
         {
+            if (_customShapingControls == null) return;
             var control = _customShapingControls.FirstOrDefault(x => x.Slider == sender);
             if (control != null)
             {
-                control.ValueLabel.Text = Snap(e.NewValue).ToString(control.Format, System.Globalization.CultureInfo.CurrentCulture) + control.Suffix;
+                control.ValueLabel.Text = FormatShapingValue(control, e.NewValue);
             }
         }
 
