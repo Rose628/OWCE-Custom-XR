@@ -205,7 +205,7 @@ namespace OWCE.Pages
                 string saved = Preferences.Default.Get("last_board_snapshot", "");
                 if (!string.IsNullOrEmpty(saved)) await DisplayAlertAsync("Sleeping 😴 — last recorded stats", saved, "Close");
             };
-            var toggle = new Switch { IsToggled = Preferences.Default.Get(AutoConnectKey, true) };
+            var toggle = new Microsoft.Maui.Controls.Switch { IsToggled = Preferences.Default.Get(AutoConnectKey, true) };
             toggle.Toggled += (_, e) =>
             {
                 Preferences.Default.Set(AutoConnectKey, e.Value);
