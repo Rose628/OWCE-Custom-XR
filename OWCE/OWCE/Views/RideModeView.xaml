@@ -29,14 +29,14 @@
                     </VerticalStackLayout>
                     <VerticalStackLayout Spacing="0">
                         <Grid ColumnDefinitions="*,Auto">
-                            <Label FontAttributes="Bold" Text="Turn compensation" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
+                            <Label FontAttributes="Bold" Text="Carvability" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
                             <Label FontAttributes="Bold" x:Name="TurnCompensationValueLabel" Grid.Column="1" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
                         </Grid>
                         <views:ThickSlider x:Name="TurnCompensationSlider" Minimum="0" Maximum="10" MinimumTrackColor="{DynamicResource SliderActiveColor}" MaximumTrackColor="{DynamicResource SliderInactiveColor}" ThumbColor="{DynamicResource SliderActiveColor}" ValueChanged="Slider_ValueChanged" DragCompleted="Slider_DragCompleted" />
                     </VerticalStackLayout>
                     <VerticalStackLayout Spacing="0">
                         <Grid ColumnDefinitions="*,Auto">
-                            <Label FontAttributes="Bold" Text="Angle offset" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
+                            <Label FontAttributes="Bold" Text="Stance Profile" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
                             <Label FontAttributes="Bold" x:Name="AngleOffsetValueLabel" Grid.Column="1" TextColor="{DynamicResource OnSurfaceColor}" FontSize="18" CharacterSpacing="0.26" />
                         </Grid>
                         <views:ThickSlider x:Name="AngleOffsetSlider" Minimum="-3" Maximum="1.5" MinimumTrackColor="{DynamicResource SliderActiveColor}" MaximumTrackColor="{DynamicResource SliderInactiveColor}" ThumbColor="{DynamicResource SliderActiveColor}" ValueChanged="Slider_ValueChanged" DragCompleted="Slider_DragCompleted" />
